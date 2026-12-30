@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SplitCast</string>
+    <string name="key_service_name">SplitCast remote control</string>
+    <string name="key_service_description">Lets you hold the Menu button to move and resize the mirrored screen while something else is playing. It only looks at remote button presses, and only while you are mirroring.</string>
+</resources>
