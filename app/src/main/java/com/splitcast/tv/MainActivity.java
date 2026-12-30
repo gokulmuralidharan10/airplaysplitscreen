@@ -54,8 +54,8 @@ public final class MainActivity extends Activity {
             service.applyLayout();
         }).requestFocus();
         addButton(() -> "Show a test window", MirrorService::showTestWindow);
-        addButton(() -> "Phone sound: " + (settings.phoneSound() ? "on" : "off"), service -> {
-            settings.setPhoneSound(!settings.phoneSound());
+        addButton(() -> "Sound while mirroring: " + settings.soundMode().label, service -> {
+            settings.setSoundMode(settings.soundMode().next());
             service.applySound();
         });
         addButton(() -> "Picture quality: " + (settings.fullHd() ? "1080p" : "720p (try if choppy)"), service -> {
@@ -106,7 +106,9 @@ public final class MainActivity extends Activity {
                 : "\n✗ Not allowed to show over other apps yet, so nothing will appear")
                 + (RemoteKeyService.isConnected()
                 ? "\n✓ While mirroring, hold the Menu (☰) button to move and resize"
-                : "\n✗ Remote control shortcut is off (optional, see the setup guide)"));
+                : "\n✗ Remote control shortcut is off (optional, see the setup guide)")
+                + (settings.soundMode() != SoundMode.PHONE || ShowMuter.isAllowed(this) ? ""
+                : "\n✗ Not allowed to mute your show yet, so you'll hear both (see the setup guide)"));
         status.removeCallbacks(refresh);
         status.postDelayed(refresh, REFRESH_MS);
     }

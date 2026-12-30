@@ -23,7 +23,10 @@ You need a computer on the same Wi-Fi, once.
    adb connect 192.168.1.50
    adb install -r SplitCast.apk
    adb shell appops set com.splitcast.tv SYSTEM_ALERT_WINDOW allow
+   adb shell pm grant com.splitcast.tv android.permission.DUMP
    ```
+
+   The last line is only needed for "phone only" sound. It lets SplitCast read Android's system reports, which it uses to find what's making sound and mute it.
 
 4. **Optional: move the window with the remote while watching.** First see whether any accessibility service is already on:
 
@@ -55,10 +58,16 @@ With step 4 done, hold **Menu (☰)** for a second while mirroring:
 | OK | next layout |
 | Arrows | move |
 | Rewind / Fast forward | smaller / bigger |
-| Play/Pause | phone sound on or off |
+| Play/Pause | sound: TV only, TV and phone, or phone only |
 | Back | done |
 
-Without it, pick the position in the SplitCast app before you start. **Show a test window** lets you try the layout without a phone.
+Without it, pick the position and sound in the SplitCast app before you start. **Show a test window** lets you try the layout without a phone.
+
+### Sound
+
+- **TV only** (the default): your show as normal, phone silent.
+- **TV and phone**: both together.
+- **Phone only**: your show keeps playing silently and you hear the phone. The show's sound comes back when you stop mirroring or lock the phone.
 
 ## If something's wrong
 
@@ -69,7 +78,8 @@ Without it, pick the position in the SplitCast app before you start. **Show a te
 | Holding Menu stopped working, e.g. after an update | Run `adb shell settings put secure enabled_accessibility_services null`, then step 4 again. (If other services were listed there, include them when you set it again.) |
 | Window is choppy | Picture quality: 720p. Then Video decoder: hardware. |
 | Show stops or goes black when mirroring starts | Video decoder: software (the default). |
-| No sound from the phone | It's off by default so it doesn't talk over your show. Turn on Phone sound. |
+| No sound from the phone | It's off by default so it doesn't talk over your show. Change Sound while mirroring. |
+| "Phone only" still plays the show | Run the `pm grant` command in step 3. If it still does, the show is probably sending Dolby sound straight to the speakers, which Android can't mute per app: set the TV's Dolby/digital sound output to PCM or stereo and restart the show. |
 | A video app on the phone shows black | Netflix and similar block mirroring of protected video. |
 
 Playing only audio to the TV from the AirPlay speaker list isn't supported, just screen mirroring.
@@ -87,7 +97,7 @@ How it fits together:
 
 - `app/src/main/cpp/third_party/` holds [UxPlay](https://github.com/FDH2/UxPlay) 1.73.2's protocol library (unmodified), libplist, and OpenSSL 3.5.5 prebuilt by `tools/build-openssl.sh`.
 - `dns_sd_shim.c` and `splitcast_jni.cpp` connect that library to Android.
-- `MirrorService` runs the receiver, `OverlayWindow` is the window, `WindowEditor` handles the remote.
+- `MirrorService` runs the receiver, `OverlayWindow` is the window, `WindowEditor` handles the remote, and `ShowMuter` silences other apps for "phone only".
 
 The APK is signed with the building computer's debug key. An update built elsewhere needs the old app uninstalled first, and the permission steps repeated.
 

@@ -7,6 +7,8 @@ import java.io.UncheckedIOException;
 /** Runs the native receiver on a desktop and records what a client sends. */
 public final class HostTest implements NativeServer.Listener {
     private final FileOutputStream video;
+    private int sounds;
+    private int soundHash;
     private int frames, sizes, stops;
     private long lastTime = Long.MIN_VALUE;
 
@@ -26,6 +28,7 @@ public final class HostTest implements NativeServer.Listener {
         while (System.in.read() != -1) NativeServer.nativeReset(); // each input byte is a reset
         NativeServer.nativeStop();
         System.out.printf("RESULT frames=%d sizes=%d stops=%d%n", test.frames, test.sizes, test.stops);
+        System.out.printf("SOUND packets=%d hash=%d%n", test.sounds, test.soundHash);
     }
 
     @Override public void onAdvertise(String name, String type, int port, byte[] txt) {
@@ -51,7 +54,10 @@ public final class HostTest implements NativeServer.Listener {
 
     @Override public void onVideoPaused(boolean paused) { System.out.println("PAUSED " + paused); }
     @Override public void onAudioFormat(int type) { System.out.println("AUDIO " + type); }
-    @Override public void onAudio(byte[] data, long timeUs) {}
+    @Override public synchronized void onAudio(byte[] data, long timeUs) {
+        sounds++;
+        soundHash += java.util.Arrays.hashCode(data); // the sum doesn't depend on order
+    }
     @Override public void onVolume(double level) {}
     @Override public void onFeedback() {}
     @Override public synchronized void onMirrorStop() {

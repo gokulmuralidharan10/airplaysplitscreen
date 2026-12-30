@@ -49,13 +49,17 @@ final class Settings {
         prefs.edit().putFloat("dx", (float) dx).putFloat("dy", (float) dy).apply();
     }
 
-    /** Off by default so the phone doesn't talk over the show. */
-    boolean phoneSound() {
-        return prefs.getBoolean("phoneSound", false);
+    /** The TV alone by default, so the phone doesn't talk over the show. */
+    SoundMode soundMode() {
+        try {
+            return SoundMode.valueOf(prefs.getString("soundMode", ""));
+        } catch (IllegalArgumentException e) {
+            return SoundMode.TV;
+        }
     }
 
-    void setPhoneSound(boolean on) {
-        prefs.edit().putBoolean("phoneSound", on).apply();
+    void setSoundMode(SoundMode mode) {
+        prefs.edit().putString("soundMode", mode.name()).apply();
     }
 
     /**

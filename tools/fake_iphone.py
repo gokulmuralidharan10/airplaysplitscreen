@@ -4,20 +4,24 @@
 Runs the real handshake (pairing, FairPlay, encrypted H.264 over TCP) and sends
 generated test patterns, changing shape halfway through like a phone being rotated.
 
-    fake_iphone.py HOST PORT PLAYFAIR_LIB [--seconds N] [--fps N] [--adb]
+    fake_iphone.py HOST PORT PLAYFAIR_LIB [--seconds N] [--fps N] [--adb] [--audio FDK_LIB]
 
 PLAYFAIR_LIB is a shared library built from third_party/uxplay/lib/playfair. With
 --adb the receiver is behind `adb forward`, so its video port is forwarded too.
+--audio also sends a 1 kHz tone as AAC-ELD, using the fdk-aac library given (an emulator needs
+UDP passed through too, which --adb does with the emulator console's "redir").
 Needs ffmpeg with libx264, and the Python "cryptography" package.
 """
 import argparse
 import ctypes
 import hashlib
+import math
 import os
 import plistlib
 import socket
 import struct
 import subprocess
+import threading
 import time
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -128,6 +132,62 @@ class Video:
         self._packet(0, b"\0\0", when, self.cipher.update(plain))  # one key stream for all packets
 
 
+def encode_tone(library, seconds, hz=1000):
+    """Returns AAC-ELD packets of 480 stereo samples at 44.1 kHz, as iPhones send."""
+    fdk = ctypes.CDLL(library)
+    encoder = ctypes.c_void_p()
+
+    def check(error):
+        assert error == 0, f"fdk-aac error {error:#x}"
+
+    check(fdk.aacEncOpen(ctypes.byref(encoder), 0, 2))
+    # Object type ELD, sample rate, stereo, bit rate, 480-sample frames, no SBR, raw packets.
+    for key, value in ((0x100, 39), (0x103, 44100), (0x106, 2), (0x101, 128000), (0x105, 480), (0x104, 0), (0x300, 0)):
+        check(fdk.aacEncoder_SetParam(encoder, key, ctypes.c_uint(value)))
+    check(fdk.aacEncEncode(encoder, None, None, None, None))
+
+    class Buffers(ctypes.Structure):
+        _fields_ = [("count", ctypes.c_int), ("data", ctypes.POINTER(ctypes.c_void_p)),
+                    ("ids", ctypes.POINTER(ctypes.c_int)), ("sizes", ctypes.POINTER(ctypes.c_int)),
+                    ("element", ctypes.POINTER(ctypes.c_int))]
+
+    def buffers(memory, kind, element):
+        return Buffers(1, ctypes.pointer(ctypes.cast(memory, ctypes.c_void_p)), ctypes.pointer(ctypes.c_int(kind)),
+                       ctypes.pointer(ctypes.c_int(ctypes.sizeof(memory))), ctypes.pointer(ctypes.c_int(element)))
+
+    packets = []
+    pcm = (ctypes.c_short * 960)()
+    out = (ctypes.c_ubyte * 2048)()
+    for n in range(int(seconds * 44100 / 480)):
+        for i in range(480):
+            pcm[2 * i] = pcm[2 * i + 1] = int(12000 * math.sin(2 * math.pi * hz * (n * 480 + i) / 44100))
+        in_args = (ctypes.c_int * 2)(960, 0)
+        out_args = (ctypes.c_int * 4)()
+        check(fdk.aacEncEncode(encoder, ctypes.byref(buffers(pcm, 0, 2)), ctypes.byref(buffers(out, 3, 1)),
+                               in_args, out_args))
+        if out_args[0]:
+            packets.append(bytes(out[:out_args[0]]))
+    return packets
+
+
+def java_hash(data):
+    value = 1
+    for byte in data:
+        value = (value * 31 + (byte ^ 0x80) - 0x80) & 0xFFFFFFFF
+    return value
+
+
+def send_audio(host, port, control_port, key, iv, packets):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.sendto(struct.pack(">BBHIQI", 0x90, 0xD4, 4, 0, 1000 << 32, 7497), (host, control_port))
+    start = time.monotonic()
+    for i, packet in enumerate(packets):
+        whole = len(packet) // 16 * 16
+        encrypted = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor().update(packet[:whole])
+        sock.sendto(struct.pack(">BBHII", 0x80, 0x60, i & 0xFFFF, i * 480, 0) + encrypted + packet[whole:], (host, port))
+        time.sleep(max(0, start + (i + 1) * 480 / 44100 - time.monotonic()))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("host")
@@ -136,31 +196,39 @@ def main():
     parser.add_argument("--seconds", type=int, default=5, help="length of each half")
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--adb", action="store_true")
+    parser.add_argument("--audio", metavar="FDK_LIB")
     parser.add_argument("--drop", action="store_true", help="vanish instead of disconnecting politely")
     args = parser.parse_args()
 
     clips = [((w, h), encode(w, h, args.seconds, args.fps)) for w, h in ((498, 1080), (1920, 1080))]
+    tone = encode_tone(args.audio, 2 * args.seconds) if args.audio else []
     rtsp = Rtsp(args.host, args.port)
     info = plistlib.loads(rtsp.request("GET", "/info"))
     print("receiver:", info["name"], info["displays"][0]["widthPixels"], "x", info["displays"][0]["heightPixels"])
     secret = pair(rtsp)
     wrapped, key = fairplay(rtsp, ctypes.CDLL(args.playfair))
     key = hashlib.sha512(key + secret).digest()[:16]
+    iv = os.urandom(16)
     url = "rtsp://receiver/1"
     rtsp.plist("SETUP", url, {
-        "ekey": wrapped, "eiv": os.urandom(16), "deviceID": "02:00:00:00:00:01", "model": "iPhone0,0",
+        "ekey": wrapped, "eiv": iv, "deviceID": "02:00:00:00:00:01", "model": "iPhone0,0",
         "name": "Fake iPhone", "timingProtocol": "NTP", "timingPort": 9})
     rtsp.request("RECORD", url)
-    rtsp.plist("SETUP", url, {"streams": [
-        {"type": 96, "ct": 8, "spf": 480, "audioFormat": 0x1000000, "controlPort": 9, "usingScreen": True}]})
+    sound = rtsp.plist("SETUP", url, {"streams": [
+        {"type": 96, "ct": 8, "spf": 480, "audioFormat": 0x1000000, "controlPort": 9, "usingScreen": True}]})["streams"][0]
     stream_id = 1234567890123
     reply = rtsp.plist("SETUP", url, {"streams": [{"type": 110, "streamConnectionID": stream_id}]})
     port = reply["streams"][0]["dataPort"]
     if args.adb:
         subprocess.run(["adb", "forward", f"tcp:{port}", f"tcp:{port}"], check=True, stdout=subprocess.DEVNULL)
+        for udp in (sound["dataPort"], sound["controlPort"]) if tone else ():
+            subprocess.run(["adb", "emu", "redir", "add", f"udp:{udp}:{udp}"], check=True, stdout=subprocess.DEVNULL)
     print("video port", port)
 
     video = Video(socket.create_connection((args.host, port), timeout=30), key, stream_id)
+    speaker = threading.Thread(target=send_audio, daemon=True, args=(
+        args.host, sound["dataPort"], sound["controlPort"], key, iv, tone))
+    speaker.start()
     start = time.monotonic()
     sent = 0
     for size, (sps, pps, frames) in clips:
@@ -174,6 +242,9 @@ def main():
                 rtsp.request("POST", "/feedback")
             time.sleep(max(0, start + sent / args.fps - time.monotonic()))
         print(f"sent {len(frames)} frames at {size[0]}x{size[1]}", flush=True)
+    speaker.join()
+    if tone:
+        print("sent sound", len(tone), sum(map(java_hash, tone)), flush=True)
     if not args.drop:
         rtsp.plist("TEARDOWN", url, {"streams": [{"type": 110}]})
         rtsp.plist("TEARDOWN", url, {"streams": [{"type": 96}]})

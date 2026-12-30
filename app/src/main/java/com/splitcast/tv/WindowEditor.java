@@ -3,6 +3,8 @@ package com.splitcast.tv;
 import android.os.Handler;
 import android.view.KeyEvent;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * Remote-control editing of the window while another app is in front. Holding Menu starts it;
  * until then every button goes to the app being watched. Main thread only.
@@ -17,17 +19,20 @@ final class WindowEditor {
     private final Settings settings;
     private final OverlayWindow window;
     private final Runnable onSoundChanged;
+    private final BooleanSupplier canMuteShow;
     private final Runnable start = this::start;
     private final Runnable stop = this::stop;
     private boolean editing;
     /** The button whose press ended editing; its release must not reach the app either. */
     private int swallowUp = KeyEvent.KEYCODE_UNKNOWN;
 
-    WindowEditor(Handler handler, Settings settings, OverlayWindow window, Runnable onSoundChanged) {
+    WindowEditor(Handler handler, Settings settings, OverlayWindow window, Runnable onSoundChanged,
+            BooleanSupplier canMuteShow) {
         this.handler = handler;
         this.settings = settings;
         this.window = window;
         this.onSoundChanged = onSoundChanged;
+        this.canMuteShow = canMuteShow;
     }
 
     /** @return true to keep the button from the app underneath */
@@ -67,7 +72,7 @@ final class WindowEditor {
                 settings.setPreset(settings.preset().next());
                 break;
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-                settings.setPhoneSound(!settings.phoneSound());
+                settings.setSoundMode(settings.soundMode().next());
                 onSoundChanged.run();
                 break;
             default: // Back
@@ -126,11 +131,16 @@ final class WindowEditor {
         if (!window.refresh()) settings.setScale(old);
     }
 
+    private String soundLabel() {
+        SoundMode mode = settings.soundMode();
+        return mode.label + (mode == SoundMode.PHONE && !canMuteShow.getAsBoolean() ? " (needs setup)" : "");
+    }
+
     private void showHint() {
         window.setHint(settings.preset().label
                 + "\nOK: next layout"
                 + (settings.preset().isHalf() ? "" : "\nArrows: move\n⏪ ⏩: smaller / bigger")
-                + "\n⏯: phone sound " + (settings.phoneSound() ? "ON" : "OFF")
+                + "\n⏯: sound: " + soundLabel()
                 + "\nBack: done");
     }
 }

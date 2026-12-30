@@ -34,12 +34,14 @@ public final class MirrorService extends Service implements NativeServer.Listene
     private Advertiser advertiser;
     private OverlayWindow window;
     private WindowEditor editor;
+    private ShowMuter muter;
     private volatile boolean serverRunning;
     private volatile long lastHeard;
 
     // The current mirroring session, guarded by this.
     private VideoDecoder video;
     private AudioPlayer audio;
+    private boolean paused;
 
     static MirrorService current() {
         return current;
@@ -63,7 +65,9 @@ public final class MirrorService extends Service implements NativeServer.Listene
         settings = new Settings(this);
         advertiser = new Advertiser(this);
         window = new OverlayWindow(this, settings);
-        editor = new WindowEditor(main, settings, window, this::applySound);
+        editor = new WindowEditor(main, settings, window, this::applySound,
+                () -> ShowMuter.isAllowed(this));
+        muter = new ShowMuter(this);
         HandlerThread thread = new HandlerThread("server-control");
         thread.start();
         worker = new Handler(thread.getLooper());
@@ -83,6 +87,7 @@ public final class MirrorService extends Service implements NativeServer.Listene
         main.removeCallbacksAndMessages(null);
         editor.stop();
         window.hide();
+        muter.shutdown();
         worker.post(this::stopServer);
         worker.getLooper().quitSafely();
         super.onDestroy();
@@ -108,9 +113,14 @@ public final class MirrorService extends Service implements NativeServer.Listene
     }
 
     void applySound() {
+        SoundMode mode = settings.soundMode();
+        boolean phoneShowing;
         synchronized (this) {
-            if (audio != null) audio.setMuted(!settings.phoneSound());
+            if (audio != null) audio.setMuted(!mode.playsPhone());
+            phoneShowing = video != null && !paused;
         }
+        // With the phone gone or locked, the show gets its sound back.
+        muter.setActive(phoneShowing && mode == SoundMode.PHONE);
     }
 
     /** Picks up a changed picture quality, which phones only read when they connect. */
@@ -187,7 +197,9 @@ public final class MirrorService extends Service implements NativeServer.Listene
             oldAudio = audio;
             video = null;
             audio = null;
+            paused = false;
         }
+        applySound();
         if (oldAudio != null) oldAudio.shutdown();
         if (oldVideo != null) {
             oldVideo.shutdown(); // before the window takes its surface away
@@ -217,6 +229,8 @@ public final class MirrorService extends Service implements NativeServer.Listene
         decoder.setSize(width, height);
         decoder.start();
         video = decoder;
+        paused = false;
+        applySound();
         main.post(() -> showSession(decoder, width, height));
     }
 
@@ -227,7 +241,9 @@ public final class MirrorService extends Service implements NativeServer.Listene
     }
 
     @Override
-    public void onVideoPaused(boolean paused) {
+    public synchronized void onVideoPaused(boolean paused) {
+        this.paused = paused;
+        applySound();
         main.post(() -> window.setConcealed(paused));
     }
 
@@ -238,7 +254,7 @@ public final class MirrorService extends Service implements NativeServer.Listene
             return;
         }
         if (audio != null) return;
-        audio = new AudioPlayer(!settings.phoneSound());
+        audio = new AudioPlayer(!settings.soundMode().playsPhone());
         audio.start();
     }
 
