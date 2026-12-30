@@ -4,6 +4,7 @@ import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.media.MediaFormat;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Surface;
 
@@ -25,6 +26,7 @@ final class VideoDecoder extends Thread {
     private static final String MIME = MediaFormat.MIMETYPE_VIDEO_AVC;
     private static final int MAX_QUEUE = 900;
     private static final int LATE_QUEUE = 4;
+    private static final long MAX_DRAW_GAP_MS = 100;
     private static final int MAX_FRAME_BYTES = 4 << 20;
 
     private static final class Frame {
@@ -46,6 +48,7 @@ final class VideoDecoder extends Thread {
 
     private MediaCodec codec;
     private byte[][] parameterSets;
+    private long lastDrawn;
 
     VideoDecoder(boolean preferSoftware) {
         super("video-decoder");
@@ -133,7 +136,12 @@ final class VideoDecoder extends Thread {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         int index;
         while ((index = codec.dequeueOutputBuffer(info, 0)) != MediaCodec.INFO_TRY_AGAIN_LATER) {
-            if (index >= 0) codec.releaseOutputBuffer(index, queue.size() < LATE_QUEUE);
+            if (index < 0) continue;
+            // When behind, skip drawing to catch up, but never let the picture freeze.
+            long now = SystemClock.elapsedRealtime();
+            boolean draw = queue.size() < LATE_QUEUE || now - lastDrawn >= MAX_DRAW_GAP_MS;
+            if (draw) lastDrawn = now;
+            codec.releaseOutputBuffer(index, draw);
         }
     }
 

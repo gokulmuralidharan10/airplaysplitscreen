@@ -68,10 +68,12 @@ final class AudioPlayer extends Thread {
             MediaCodec codec = null;
             AudioTrack track = null;
             try {
+                // Hold no audio output while muted, so the TV app's sound is left alone.
+                while (muted) Thread.sleep(100);
                 codec = openCodec();
                 track = openTrack();
                 track.play();
-                while (running) step(codec, track);
+                while (running && !muted) step(codec, track);
             } catch (InterruptedException e) {
                 return;
             } catch (IllegalStateException | IOException | UnsupportedOperationException e) {

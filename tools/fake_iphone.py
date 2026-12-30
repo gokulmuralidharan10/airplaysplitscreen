@@ -4,7 +4,7 @@
 Runs the real handshake (pairing, FairPlay, encrypted H.264 over TCP) and sends
 generated test patterns, changing shape halfway through like a phone being rotated.
 
-    fake_iphone.py HOST PORT PLAYFAIR_LIB [--seconds N] [--adb]
+    fake_iphone.py HOST PORT PLAYFAIR_LIB [--seconds N] [--fps N] [--adb]
 
 PLAYFAIR_LIB is a shared library built from third_party/uxplay/lib/playfair. With
 --adb the receiver is behind `adb forward`, so its video port is forwarded too.
@@ -23,8 +23,6 @@ import time
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
-FPS = 30
 
 
 def ctr(key, iv):
@@ -86,10 +84,10 @@ def fairplay(rtsp, playfair):
     return wrapped, key.raw
 
 
-def encode(width, height, seconds):
+def encode(width, height, seconds, fps):
     """Returns SPS, PPS and a list of frames, each a list of NAL units."""
     data = subprocess.run(
-        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={width}x{height}:r={FPS}:d={seconds}",
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={width}x{height}:r={fps}:d={seconds}",
          "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-profile:v", "high",
          "-pix_fmt", "yuv420p", "-x264-params", "keyint=99999:sliced-threads=0:slices=1:aud=1",
          "-f", "h264", "-"], check=True, capture_output=True).stdout
@@ -136,11 +134,12 @@ def main():
     parser.add_argument("port", type=int)
     parser.add_argument("playfair")
     parser.add_argument("--seconds", type=int, default=5, help="length of each half")
+    parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--adb", action="store_true")
     parser.add_argument("--drop", action="store_true", help="vanish instead of disconnecting politely")
     args = parser.parse_args()
 
-    clips = [((w, h), encode(w, h, args.seconds)) for w, h in ((498, 1080), (1920, 1080))]
+    clips = [((w, h), encode(w, h, args.seconds, args.fps)) for w, h in ((498, 1080), (1920, 1080))]
     rtsp = Rtsp(args.host, args.port)
     info = plistlib.loads(rtsp.request("GET", "/info"))
     print("receiver:", info["name"], info["displays"][0]["widthPixels"], "x", info["displays"][0]["heightPixels"])
@@ -166,14 +165,14 @@ def main():
     sent = 0
     for size, (sps, pps, frames) in clips:
         for i, nals in enumerate(frames):
-            when = 1000 + sent / FPS
+            when = 1000 + sent / args.fps
             if i == 0:
                 video.config(when, size, sps, pps)
             video.frame(when, nals)
             sent += 1
-            if sent % (2 * FPS) == 0:
+            if sent % (2 * args.fps) == 0:
                 rtsp.request("POST", "/feedback")
-            time.sleep(max(0, start + sent / FPS - time.monotonic()))
+            time.sleep(max(0, start + sent / args.fps - time.monotonic()))
         print(f"sent {len(frames)} frames at {size[0]}x{size[1]}", flush=True)
     if not args.drop:
         rtsp.plist("TEARDOWN", url, {"streams": [{"type": 110}]})

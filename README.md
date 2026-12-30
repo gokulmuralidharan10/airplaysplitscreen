@@ -8,7 +8,7 @@ The TV shows up under Screen Mirroring like an Apple TV does. The mirrored scree
 
 - Your show stays full size and the window covers part of it. Fire TV can't shrink another app.
 - It needs a Fire TV that runs Fire OS (Android). Vega OS devices can't run it.
-- It has been tested with a simulated iPhone, not yet with a real iPhone and Fire TV.
+- It has been tested with a simulated iPhone and an emulated Android 14 TV, not yet with a real iPhone and Fire TV.
 - Anyone on your Wi-Fi can mirror to the TV while the app is running. There is no PIN.
 
 ## Install
@@ -66,6 +66,7 @@ Without it, pick the position in the SplitCast app before you start. **Show a te
 | --- | --- |
 | The TV isn't in the Screen Mirroring list | Same Wi-Fi (not a guest network)? Open SplitCast and check it says Ready. |
 | Connects, but no window | The `appops` command in step 3. |
+| Holding Menu stopped working, e.g. after an update | Run `adb shell settings put secure enabled_accessibility_services null`, then step 4 again. (If other services were listed there, include them when you set it again.) |
 | Window is choppy | Picture quality: 720p. Then Video decoder: hardware. |
 | Show stops or goes black when mirroring starts | Video decoder: software (the default). |
 | No sound from the phone | It's off by default so it doesn't talk over your show. Turn on Phone sound. |

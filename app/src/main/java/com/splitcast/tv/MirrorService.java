@@ -35,7 +35,7 @@ public final class MirrorService extends Service implements NativeServer.Listene
     private OverlayWindow window;
     private WindowEditor editor;
     private volatile boolean serverRunning;
-    private volatile long lastFeedback;
+    private volatile long lastHeard;
 
     // The current mirroring session, guarded by this.
     private VideoDecoder video;
@@ -160,7 +160,7 @@ public final class MirrorService extends Service implements NativeServer.Listene
         synchronized (this) {
             active = video != null;
         }
-        if (active && SystemClock.elapsedRealtime() - lastFeedback > CLIENT_TIMEOUT_MS) {
+        if (active && SystemClock.elapsedRealtime() - lastHeard > CLIENT_TIMEOUT_MS) {
             Log.w(TAG, "phone stopped responding");
             onConnectionLost();
         }
@@ -207,7 +207,7 @@ public final class MirrorService extends Service implements NativeServer.Listene
 
     @Override
     public synchronized void onVideoSize(int width, int height) {
-        lastFeedback = SystemClock.elapsedRealtime();
+        lastHeard = SystemClock.elapsedRealtime();
         if (video != null) {
             video.setSize(width, height);
             main.post(() -> window.setSourceSize(width, height));
@@ -222,6 +222,7 @@ public final class MirrorService extends Service implements NativeServer.Listene
 
     @Override
     public synchronized void onVideo(byte[] data, long timeUs) {
+        lastHeard = SystemClock.elapsedRealtime();
         if (video != null) video.submit(data, timeUs);
     }
 
@@ -253,7 +254,7 @@ public final class MirrorService extends Service implements NativeServer.Listene
 
     @Override
     public void onFeedback() {
-        lastFeedback = SystemClock.elapsedRealtime();
+        lastHeard = SystemClock.elapsedRealtime();
     }
 
     @Override

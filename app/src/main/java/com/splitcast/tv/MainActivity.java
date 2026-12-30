@@ -104,7 +104,7 @@ public final class MainActivity extends Activity {
                 + (canOverlay()
                 ? "\n✓ Allowed to show over other apps"
                 : "\n✗ Not allowed to show over other apps yet, so nothing will appear")
-                + (remoteKeysEnabled()
+                + (RemoteKeyService.isConnected()
                 ? "\n✓ While mirroring, hold the Menu (☰) button to move and resize"
                 : "\n✗ Remote control shortcut is off (optional, see the setup guide)"));
         status.removeCallbacks(refresh);
@@ -113,12 +113,6 @@ public final class MainActivity extends Activity {
 
     private boolean canOverlay() {
         return android.provider.Settings.canDrawOverlays(this);
-    }
-
-    private boolean remoteKeysEnabled() {
-        String enabled = android.provider.Settings.Secure.getString(getContentResolver(),
-                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        return enabled != null && enabled.contains(getPackageName() + "/");
     }
 
     private void openOverlaySettings() {
